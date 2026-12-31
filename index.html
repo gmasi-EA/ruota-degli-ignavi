@@ -63,7 +63,6 @@
   .stage { position: relative; width: calc(var(--d) * 1.31); height: var(--d); }
   #wheel { position: absolute; left: 0; top: 0; width: var(--d); height: var(--d); border-radius: 50%; will-change: transform; }
   .stage::before { content: ""; position: absolute; left: 0; top: 0; width: var(--d); height: var(--d); border-radius: 50%; box-shadow: 0 8px 18px rgba(51, 25, 15, .35); }
-  #stamp { position: absolute; right: calc(var(--d) * -.005); top: calc(var(--d) * -.01); width: calc(var(--d) * .25); height: calc(var(--d) * .25); transform: rotate(9deg); }
   /* The nose tip sits at 4% / 60% of the drawing: it crosses the rim and touches the slice at 3 o'clock */
   #dante {
     position: absolute; z-index: 60; overflow: visible; pointer-events: none;
@@ -119,6 +118,8 @@
   #previewBtn { display: block; margin: 10px auto 4px; padding: 0; background: var(--paper); border: 1.5px solid var(--ink); border-radius: 4px; overflow: hidden; width: min(100%, calc(38 * var(--vh)), 270px); aspect-ratio: 1; }
   #previewBtn img { display: block; width: 100%; height: 100%; }
   .hint { font-size: .8rem; color: var(--soft); }
+  .where { margin-top: 10px; justify-content: center; }
+  .where .btn { white-space: nowrap; }
   .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
 
   @media (min-width: 720px) {
@@ -139,6 +140,7 @@
   }
   @media (max-height: 540px) { header p { display: none; } }
   @media (max-height: 540px) and (max-width: 719px) { :root { --d: clamp(170px, min((100vw - 48px) / 1.31, 100 * var(--vh) - 300px), 560px); } h1 { width: min(100%, 340px); } }
+  @media (max-height: 600px) { #previewBtn { width: min(100%, calc(27 * var(--vh))); } .verdict { padding: 14px; } .actions { margin-top: 8px; } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -182,7 +184,6 @@
     <section class="play" aria-label="Ruota">
       <div class="stage">
         <canvas id="wheel" role="img"></canvas>
-        <canvas id="stamp" width="300" height="300" aria-hidden="true"></canvas>
 <svg id="dante" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 340">
 <defs><g id="dante-leaf"><path d="M0 0C8-15 28-18 46-3C28 10 9 10 0 0Z" stroke-width="2.8"/><path d="M4 0C16-4 28-5 38-3" fill="none" stroke-width="1.3"/></g></defs>
 <g stroke="#33190f" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round" fill="none">
@@ -271,8 +272,11 @@
     <p class="quip" id="quip"></p>
     <button type="button" id="previewBtn"><img id="preview" alt="Card PNG con la sentenza" hidden></button>
     <p class="hint">Per salvarla a mano: tasto destro o tocco prolungato sull’immagine.</p>
-    <div class="actions">
+    <div class="row where" id="where">
+      <input type="text" id="place" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="Città o zona" aria-label="Città o zona in cui cercare">
       <a class="btn main-action" id="link" target="_blank" rel="noopener noreferrer"></a>
+    </div>
+    <div class="actions">
       <button type="button" class="btn main-action" id="share">Scarica PNG</button>
       <button type="button" class="btn" id="exclude">Escludi e non pentirti</button>
       <button type="button" class="btn" id="close">Chiudi</button>
@@ -332,6 +336,7 @@
 
   /* ===== State ===== */
   let nextId = 1, rot = 0, spinning = false, winner = null, cardBlob = null, cardUrl = "";
+  let place = ""; // where to search on the map, typed by the visitor and kept in this browser
   let state = load();
 
   function safeUrl(value) {
@@ -361,6 +366,7 @@
     try {
       const saved = JSON.parse(localStorage.getItem(CONFIG.storageKey));
       if (saved) {
+        place = String(saved.place || "").slice(0, 60);
         const preset = CONFIG.presets[saved.preset] ? saved.preset : CONFIG.defaultPreset;
         const source = saved.lists || { [preset]: saved.items }, lists = {}; // saved.items: previous format
         Object.keys(CONFIG.presets).forEach(key => {
@@ -372,7 +378,7 @@
     return makeState(CONFIG.defaultPreset, {});
   }
   function save() {
-    try { localStorage.setItem(CONFIG.storageKey, JSON.stringify({ preset: state.preset, lists: state.lists })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(CONFIG.storageKey, JSON.stringify({ preset: state.preset, lists: state.lists, place })); } catch (e) { /* ignore */ }
   }
   const active = () => state.items.filter(i => i.enabled);
   // Never gives the same color to the last and first slice
@@ -454,7 +460,7 @@
     });
     if (!n) {
       c.fillStyle = INK; c.font = "800 " + 21 * u + "px " + DISPLAY;
-      c.fillText("Carta bianca:", 0, -r * 0.45); c.fillText("aggiungi una voce", 0, -r * 0.45 + 24 * u);
+      c.fillText("Ruota vuota:", 0, -r * 0.45); c.fillText("aggiungi una voce", 0, -r * 0.45 + 24 * u);
     }
     // Brass hub
     disc(c, 25 * u, GOLD); line(c, INK, 2 * u);
@@ -570,35 +576,6 @@
     best.lines.forEach((l, k) => c.fillText(l, cx, (k - (best.lines.length - 1) / 2) * best.f * 0.95 + best.f * 0.04));
   }
 
-  /* ===== Ink stamp ===== */
-  function drawStamp(target) {
-    const c = target.getContext("2d"), color = "#9a3329";
-    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 300, 300); c.translate(150, 150);
-    c.textBaseline = "alphabetic"; c.fillStyle = color;
-    c.beginPath();
-    for (let i = 0; i <= 144; i++) { const a = i / 144 * TAU, p = 142 + Math.cos(i / 144 * TAU * 36) * 5; c.lineTo(Math.cos(a) * p, Math.sin(a) * p); }
-    line(c, color, 6);
-    disc(c, 126); line(c, color, 3);
-    c.font = "800 38px " + DISPLAY;
-    arcText(c, "STIL NOVO", 88, 1, 3);
-    arcText(c, "POP", 115, -1, 4);
-    c.save(); disc(c, 74); c.clip();
-    c.beginPath(); for (let x = -70; x <= 70; x += 9) { c.moveTo(x, -74); c.lineTo(x, -37); c.moveTo(x, 37); c.lineTo(x, 74); } line(c, color, 2.5);
-    c.restore();
-    disc(c, 74); line(c, color, 3);
-    c.clearRect(-116, -34, 232, 68);
-    c.beginPath(); c.moveTo(-121, -34); c.lineTo(121, -34); c.moveTo(-121, 34); c.lineTo(121, 34); line(c, color, 3);
-    c.font = "800 62px " + DISPLAY; c.textAlign = "center"; c.fillText("VISTO", 0, 20);
-    [-1, 1].forEach(k => { c.save(); c.translate(k * 104, 0); star(c, 10); c.fill(); c.restore(); });
-    // Worn ink: deterministic specks
-    c.globalCompositeOperation = "destination-out";
-    for (let i = 0, s = 7; i < 260; i++) {
-      s = s * 16807 % 2147483647; const x = s % 300 - 150; s = s * 16807 % 2147483647; const y = s % 300 - 150;
-      c.beginPath(); c.arc(x, y, 0.6 + s % 7 / 4, 0, TAU); c.fill();
-    }
-    c.globalCompositeOperation = "source-over";
-    return target;
-  }
   function setRotation(a) { rot = a; canvas.style.transform = "rotate(" + a + "rad)"; }
 
   /* ===== Spin: the winner is drawn first, the animation just lands on it ===== */
@@ -625,11 +602,10 @@
       if (!reduced) dante.style.transform = "rotate(" + (-9 * kick) + "deg)";
       if (p < 1) return requestAnimationFrame(step);
       dante.style.transform = "";
-      if (!reduced && dante.animate) { // final nod, then the stamp lands
-        $("stamp").animate([{ transform: "rotate(-14deg) scale(2.1)", opacity: 0 }, { transform: "rotate(9deg) scale(.92)", opacity: 1, offset: 0.7 }, { transform: "rotate(9deg)", opacity: 1 }], { duration: 380, delay: 180, fill: "backwards", easing: "ease-in" });
+      if (!reduced && dante.animate) { // final nod
         dante.animate([{ transform: "none" }, { transform: "rotate(-12deg)" }, { transform: "rotate(3deg)" }, { transform: "rotate(-7deg)" }, { transform: "none" }], { duration: 620, easing: "ease-in-out" });
       }
-      setTimeout(() => { setSpinning(false); showResult(list[index]); }, reduced ? 0 : 950);
+      setTimeout(() => { setSpinning(false); showResult(list[index]); }, reduced ? 0 : 800);
     });
   }
   function setSpinning(on) {
@@ -639,6 +615,14 @@
   }
 
   /* ===== Result ===== */
+  // Without a place Google Maps guesses the position, often from the network: it can be another city
+  function updateLink() {
+    const maps = CONFIG.presets[state.preset].maps;
+    $("where").hidden = !(winner.url || maps);
+    $("place").hidden = !!winner.url;
+    $("link").textContent = winner.url ? "Apri il link" : "Trova in mappa";
+    $("link").href = winner.url || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([maps, winner.name, place].filter(Boolean).join(" "));
+  }
   function showResult(item) {
     winner = item;
     const preset = CONFIG.presets[state.preset];
@@ -646,9 +630,7 @@
     // Preset quips weigh double compared to the generic ones
     const own = preset.quips || [], pool = own.concat(own, CONFIG.quips), quip = pool[Math.floor(Math.random() * pool.length)];
     $("quip").textContent = quip;
-    $("link").hidden = !(item.url || preset.maps);
-    $("link").textContent = item.url ? "Apri il link" : "Trova in mappa";
-    $("link").href = item.url || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent((preset.maps || "") + " " + item.name);
+    updateLink();
     $("shareNote").textContent = "";
     $("preview").hidden = true;
     $("result").hidden = false;
@@ -724,8 +706,7 @@
     fit.lines.forEach((l, i) => text(l, 540, 500 + fit.size * 0.3 + (i - (fit.lines.length - 1) / 2) * lh, "800 " + fit.size + "px " + DISPLAY, "#a5302a"));
     c.font = "italic 34px " + SERIF;
     text(ellipsis(c, quip, 820), 540, 668, "italic 34px " + SERIF, INK);
-    c.save(); c.translate(330, 850); c.rotate(-0.16); c.drawImage(drawStamp(Object.assign(document.createElement("canvas"), { width: 300, height: 300 })), -125, -125, 250, 250); c.restore();
-    if (head) c.drawImage(head, 560, 700, 303, 322);
+    if (head) c.drawImage(head, 376, 708, 296, 314.5); // centered, bust resting on the frame
     return new Promise(resolve => cv.toBlob(resolve, "image/png"));
   }
 
@@ -795,10 +776,11 @@
     document.querySelectorAll(".count").forEach(el => { el.textContent = list.length; });
     $("preset").value = state.preset;
     $("spin").disabled = spinning || !list.length;
+    if (!list.length) setRotation(0); // keep the "empty wheel" text upright
     drawWheel();
   }
   function update() { save(); render(); }
-  function restPosition() { setRotation(-Math.PI / (active().length || 1)); }
+  function restPosition() { setRotation(active().length ? -Math.PI / active().length : 0); }
   function usePreset(key) {
     state.preset = key;
     update(); restPosition();
@@ -834,19 +816,19 @@
     if (introDone || introAnim) return;
     const box = dante.getBoundingClientRect();
     const scale = Math.min(innerWidth * 0.62 / box.width, innerHeight * 0.62 / box.height);
-    // transform-origin is 78% 92%: compensate so the enlarged head is centered
-    const dx = innerWidth / 2 - (box.left + box.width * (0.78 - 0.28 * scale));
-    const dy = innerHeight * 0.45 - (box.top + box.height * (0.92 - 0.42 * scale));
-    const big = (s, r) => "translate(" + dx + "px," + dy + "px) scale(" + scale * s + ") rotate(" + r + "deg)";
+    const dx = innerWidth / 2 - (box.left + box.width / 2), dy = innerHeight * 0.45 - (box.top + box.height / 2);
+    // The CSS origin is the neck (78% 92%, used by the nod): shift it to the center of the head to roll around it
+    const ox = -0.28 * box.width, oy = -0.42 * box.height;
+    const pose = (k, size, turn) => "translate(" + (dx * k + ox) + "px," + (dy * k + oy) + "px) rotate(" + turn + "deg) scale(" + size + ") translate(" + -ox + "px," + -oy + "px)";
     introAnim = dante.animate([
-      { transform: big(0.4, 14), opacity: 0, easing: "cubic-bezier(.2,1.3,.4,1)" },
-      { transform: big(1, 0), opacity: 1, offset: 0.24 },
-      { transform: big(1, 5), offset: 0.6, easing: "cubic-bezier(.5,0,.2,1)" },
-      { transform: "rotate(-9deg)", offset: 0.9 },
-      { transform: "none", opacity: 1 }
-    ], { duration: 2100 });
+      { transform: pose(1, scale * 0.4, -20), opacity: 0, easing: "cubic-bezier(.2,1.3,.4,1)" },
+      { transform: pose(1, scale, 0), opacity: 1, offset: 0.15, easing: "ease-in-out" },
+      { transform: pose(1, scale, -16), offset: 0.3, easing: "cubic-bezier(.45,.05,.3,1)" }, // wind-up
+      { transform: pose(0, 1, 732), offset: 0.88, easing: "ease-in-out" }, // two full turns, clockwise like the travel
+      { transform: pose(0, 1, 720), opacity: 1 }
+    ], { duration: 2900 });
     try { sessionStorage.setItem(CONFIG.storageKey + "_intro", "1"); } catch (e) { /* ignore */ }
-    setTimeout(() => splash.classList.add("gone"), 1350);
+    setTimeout(() => splash.classList.add("gone"), 1500);
     introAnim.onfinish = finishIntro;
   }
 
@@ -901,6 +883,9 @@
     showImport(true);
     note("importNote", "Copia bloccata dal browser: seleziona il testo qui sopra.");
   });
+  $("place").value = place;
+  $("place").addEventListener("input", () => { place = $("place").value.trim(); save(); updateLink(); });
+  $("place").addEventListener("keydown", e => { if (e.key === "Enter") $("place").blur(); });
   $("share").addEventListener("click", shareCard);
   $("previewBtn").addEventListener("click", shareCard);
   $("previewBtn").setAttribute("aria-label", "Condividi o scarica la card PNG");
@@ -920,9 +905,8 @@
   restPosition();
   render();
   paintTitle();
-  drawStamp($("stamp"));
   if (document.fonts && document.fonts.load) {
-    document.fonts.load('800 20px "Alegreya"').then(() => { paintTitle(); drawStamp($("stamp")); drawWheel(); }).catch(() => {});
+    document.fonts.load('800 20px "Alegreya"').then(() => { paintTitle(); drawWheel(); }).catch(() => {});
   }
   if ("ResizeObserver" in window) new ResizeObserver(drawWheel).observe(canvas);
   else addEventListener("resize", drawWheel);
