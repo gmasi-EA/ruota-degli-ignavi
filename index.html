@@ -19,7 +19,7 @@
     --serif: "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
     --vh: 1vh;
     /* Wheel diameter: driven by both width and height of the page or embed box */
-    --d: clamp(170px, min((100vw - 48px) / 1.31, 100 * var(--vh) - 385px), 560px);
+    --d: clamp(170px, min((100vw - 48px) / 1.31, 100 * var(--vh) - 402px), 560px);
   }
   @supports (height: 1svh) { :root { --vh: 1svh; } }
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -39,7 +39,7 @@
   :focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
   fieldset { border: 0; min-width: 0; }
 
-  .app { position: relative; min-height: calc(100 * var(--vh)); padding: 14px 18px 26px; display: flex; flex-direction: column; gap: 10px; }
+  .app { position: relative; min-height: calc(100 * var(--vh)); padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 10px; }
   .app::before { content: ""; position: absolute; inset: 7px; border: 3px double var(--gold); pointer-events: none; }
   .corner { position: absolute; width: 58px; height: 58px; pointer-events: none; }
   .corner.c0 { top: 4px; left: 4px; }
@@ -105,6 +105,10 @@
   .note:empty { display: none; }
   .empty { padding: 12px 4px; color: var(--soft); }
 
+  /* Sits between the two bottom corners */
+  footer { position: relative; max-width: 268px; min-height: 36px; margin: 0 auto; text-align: center; font: italic .84rem/1.3 var(--serif); color: var(--soft); }
+  footer span { display: inline-block; }
+
   .overlay { position: fixed; inset: 0; display: flex; }
   #splash { z-index: 50; background: rgba(244, 234, 210, .94); align-items: flex-end; justify-content: center; padding-bottom: 7vh; cursor: pointer; transition: opacity .35s, visibility .35s; }
   #splash.gone { opacity: 0; visibility: hidden; }
@@ -134,11 +138,12 @@
 
 
   @media (min-width: 720px) {
-    :root { --d: clamp(200px, min((57vw - 70px) / 1.31, 100 * var(--vh) - 268px), 560px); }
-    .app { padding: 16px 32px 30px; height: calc(100 * var(--vh)); min-height: 520px; }
+    :root { --d: clamp(200px, min((57vw - 70px) / 1.31, 100 * var(--vh) - 280px), 560px); }
+    .app { padding: 16px 32px 17px; height: calc(100 * var(--vh)); min-height: 520px; }
     .corner { width: 68px; height: 68px; }
     header p { max-width: none; font-size: 1.05rem; }
     .tabs { display: none; }
+    footer { max-width: none; min-height: 0; font-size: .95rem; }
     .main { grid-template: "play context" auto "play lists" minmax(0, 1fr) / 57fr 43fr; gap: 12px 18px; }
     .play { grid-area: play; }
     .context { grid-area: context; background: var(--sheet); border: 1.5px solid var(--line); border-radius: 6px; padding: 12px; }
@@ -150,7 +155,7 @@
     .app[data-view] .lists, .app[data-view] .play { display: flex; }
   }
   @media (max-height: 540px) { header p { display: none; } }
-  @media (max-height: 540px) and (max-width: 719px) { :root { --d: clamp(170px, min((100vw - 48px) / 1.31, 100 * var(--vh) - 300px), 560px); } h1 { width: min(100%, 340px); } }
+  @media (max-height: 540px) and (max-width: 719px) { :root { --d: clamp(170px, min((100vw - 48px) / 1.31, 100 * var(--vh) - 326px), 560px); } h1 { width: min(100%, 340px); } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -271,6 +276,8 @@
       </div>
     </section>
   </div>
+
+  <footer id="footer"></footer>
 </div>
 
 <div class="overlay" id="splash" title="Clicca per saltare l'animazione"><span>Dante prende mira sulla ruota…</span></div>
@@ -303,6 +310,11 @@
   const CONFIG = {
     title: "La Ruota degli Ignavi",
     subtitle: "«Gentil core che tentenni: gira, ché la sorte ha già il fiato corto»",
+    // Footer lines: they alternate at every spin. Each one: two short rows on phones, one row on wide screens
+    footer: [
+      ["Opera goliardica, senza pretese.", "Reclami: Antinferno, sportello ignavi."],
+      ["Fatto per celia. Se Dante lo scopre,", "sappiamo già in che girone finiamo."]
+    ],
     storageKey: "ruota_ignavi_v2", // use a different key for each wheel on the same site
     defaultPreset: "food",
     intro: "once", // "once" per browser session, "always" or "never"
@@ -633,7 +645,13 @@
     $("link").textContent = winner.url ? "Apri il link" : "Trova in mappa";
     $("link").href = winner.url || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([maps, winner.name, place].filter(Boolean).join(" "));
   }
+  let footerIndex = 0;
+  function nextFooter() {
+    $("footer").textContent = "";
+    CONFIG.footer[footerIndex++ % CONFIG.footer.length].forEach(row => $("footer").append(Object.assign(document.createElement("span"), { textContent: row }), " "));
+  }
   function showResult(item) {
+    nextFooter();
     winner = item;
     const preset = CONFIG.presets[state.preset];
     $("winner").textContent = item.name;
@@ -855,6 +873,7 @@
     $("app").prepend(copy);
   }
   $("subtitle").textContent = CONFIG.subtitle;
+nextFooter();
   Object.keys(CONFIG.presets).forEach(key => $("preset").add(new Option(CONFIG.presets[key].label, key)));
 
   $("spin").addEventListener("click", spin);
