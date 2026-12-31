@@ -1,0 +1,1 @@
+# ruota-degli-ignavi
